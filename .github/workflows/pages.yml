@@ -1,0 +1,55 @@
+name: Deploy to GitHub Pages
+
+# Added by RepoDock. Publishes the site on GitHub Pages on every push to main, or from "Run workflow".
+# If package.json has a "build" script it runs first. Optional variable DEPLOY_DIR picks the folder
+# (default: dist, build, out, public, else the whole repo).
+# One-time: repo Settings → Pages → Source: GitHub Actions (RepoDock tries to do this for you).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        if: hashFiles('package.json') != ''
+        with:
+          node-version: "20"
+
+      - name: Build
+        if: hashFiles('package.json') != ''
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if node -e "process.exit(require('./package.json').scripts?.build ? 0 : 1)"; then npm run build; fi
+
+      - name: Pick folder
+        id: pick
+        env:
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+        run: |
+          SRC="$DEPLOY_DIR"
+          if [ -z "$SRC" ]; then for d in dist build out public; do if [ -d "$d" ]; then SRC=$d; break; fi; done; fi
+          echo "dir=${SRC:-.}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.pick.outputs.dir }}
+      - id: deployment
+        uses: actions/deploy-pages@v4
